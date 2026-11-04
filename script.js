@@ -29,7 +29,7 @@ function closeSearch(){
 
 async function fetchAllCasesForSearch(){
   try{
-    const res = await fetch(SB_BASE+'?select=date,cases&order=date.desc&limit=365', {
+    const res = await fetch(SB_BASE+'?select=date,cases&order=date.desc&limit=1000', {
       headers: {'apikey':SB_KEY,'Authorization':`Bearer ${SB_KEY}`}
     });
     if(!res.ok) throw new Error('Failed to load history');
@@ -301,9 +301,7 @@ async function loadFromSupabase(silent){
       sc.forEach(s=>{
         const lc=cases.find(c=>c.id===s.id);
         if(lc&&(s._ts||0)>(lc._ts||0)){
-          lc.status=s.status;lc.assignedTo=s.assignedTo;
-          lc.urgent=s.urgent;lc.note=s.note;
-          lc._ts=s._ts;lc.statusTime=s.statusTime;
+          Object.assign(lc, s);   // every field (next date, nature, don't-attend, serial no. ...), not just a few
         }
       });
     }
@@ -313,8 +311,10 @@ async function loadFromSupabase(silent){
   } catch(e){ showSync(e.message,'err'); }
 }
 
+let savePending = false;   // a save was requested while another was still running
 async function saveToSupabase(){
-  if(isSaving||isReadOnly) return;
+  if(isReadOnly) return;
+  if(isSaving){ savePending = true; return; }   // run it right after the current save instead of losing it
   isSaving=true; setSaveBtn('saving');
   try{
     const targetDate=getDateKey(viewOffset);
@@ -330,6 +330,7 @@ async function saveToSupabase(){
     setSaveBtn('saved');
   } catch(e){ showSync('Save failed: '+e.message,'err'); }
   isSaving=false;
+  if(savePending){ savePending=false; saveToSupabase(); }
 }
 
 function showSync(msg,type){
@@ -411,7 +412,7 @@ function closeInfo(){
 // Returns the cases that were "put up" for dateKey, or null if history could not be read.
 async function fetchHistoryCasesForDate(dateKey){
   try {
-    const res = await fetch(SB_BASE+'?select=date,cases&order=date.desc&limit=365',{
+    const res = await fetch(SB_BASE+'?select=date,cases&order=date.desc&limit=1000',{
       headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}
     });
     if(!res.ok) return null;
@@ -1204,7 +1205,7 @@ function showNextDatePicker(id){
   // Set min date to tomorrow
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate()+1);
-  input.min = tomorrow.toISOString().split('T')[0];
+  input.min = tomorrow.getFullYear()+'-'+String(tomorrow.getMonth()+1).padStart(2,'0')+'-'+String(tomorrow.getDate()).padStart(2,'0');
   input.value = '';
   overlay._caseId = id;
   overlay.classList.add('on');
@@ -1218,14 +1219,13 @@ function confirmNextDate(){
   if(!id) return;
   const val = input.value;
   if(val){
-    const d = new Date(val);
-    const dateLabel = d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+    // val is YYYY-MM-DD from the date input. Read it as plain text: new Date(val) is UTC and can shift the day.
+    const parts = val.split('-').map(Number);
+    const yyyy = parts[0], mon = parts[1], day = parts[2];
+    const dateLabel = new Date(yyyy, mon-1, day).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
     const prefix = 'Put Up On: '+dateLabel;
     // Store as DD-MM-YYYY for reliable date matching
-    const dd = String(d.getDate()).padStart(2,'0');
-    const mm = String(d.getMonth()+1).padStart(2,'0');
-    const yyyy = d.getFullYear();
-    const nextDateKey = dd+'-'+mm+'-'+yyyy;
+    const nextDateKey = String(day).padStart(2,'0')+'-'+String(mon).padStart(2,'0')+'-'+yyyy;
     const cas = cases.find(x=>x.id===id);
     if(cas){
       cas.note = cas.note ? prefix+' | '+cas.note : prefix;
@@ -1301,8 +1301,8 @@ async function resetDay(){
   cases=[];
   render();
   isSaving=true;setSaveBtn('saving');
+  const targetDate=getDateKey(viewOffset);
   try{
-    const targetDate=getDateKey(viewOffset);
     const chk=await fetch(SB_BASE+'?date=eq.'+targetDate,{headers:{'apikey':SB_KEY,'Authorization':`Bearer ${SB_KEY}`}});
     const rows=await chk.json();
     if(rows.length){
@@ -1312,6 +1312,10 @@ async function resetDay(){
     setSaveBtn('saved');
   } catch(e){ showSync('Reset failed: '+e.message,'err'); }
   isSaving=false;
+  if(savePending){ savePending=false; saveToSupabase(); }
+  // an emptied day can be filled from history again, so bring the banner back
+  try{ localStorage.removeItem('ssr_banner_dismissed_'+targetDate); }catch(e){}
+  if(viewOffset===0) checkHistoryBanner();
 }
 
 function reqDel(id){showPw(()=>{cases=cases.filter(x=>x.id!==id);render();saveToSupabase();},'Confirm Deletion','Enter the access password to remove this case.');}
