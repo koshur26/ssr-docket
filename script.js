@@ -261,7 +261,7 @@ function setSaveBtn(state){
   setInterval(async()=>{ if(!isSaving && viewOffset===0) await loadFromSupabase(true); },15000);
   buildImportDateRow();
   updateDateNav();
-  loadMiscFromSupabase();
+  loadCertified();
   cleanupOldDates();
   loadFilingsFromSupabase();
   checkHistoryBanner();
@@ -916,14 +916,6 @@ function toggleFiledSection(){
   if(icon) icon.textContent = isHidden ? '▾' : '▸';
 }
 
-function toggleCompletedSection(){
-  const body = document.getElementById('compBody');
-  const icon = document.getElementById('compToggleIcon');
-  if(!body) return;
-  const isHidden = body.style.display === 'none';
-  body.style.display = isHidden ? 'block' : 'none';
-  if(icon) icon.textContent = isHidden ? '▾' : '▸';
-}
 
 function formatDateFromKey(key){
   // key is DD-MM-YYYY, return like "7 Mar 2026"
@@ -1346,7 +1338,7 @@ function saveModal(){
 }
 document.addEventListener('DOMContentLoaded',function(){
   document.getElementById('caseOverlay').addEventListener('click',function(e){if(e.target===this)closeModal();});
-  document.getElementById('miscOverlay').addEventListener('click',function(e){if(e.target===this)closeMiscModal();});
+  document.getElementById('certOverlay').addEventListener('click',function(e){if(e.target===this)closeCertModal();});
   document.getElementById('filingOverlay').addEventListener('click',function(e){if(e.target===this)closeFilingModal();});
 });
 
@@ -1593,9 +1585,7 @@ function printEOD(){
 document.addEventListener('DOMContentLoaded',function(){document.getElementById('eodOverlay').addEventListener('click',function(e){if(e.target===this)this.classList.remove('on');});});
 
 // ── STATE ─────────────────────────────────────────────────
-let miscItems = [];
 let filingItems = [];
-let miscEditId = null;
 let filingEditId = null;
 let currentTab = 'docket';
 
@@ -1607,7 +1597,7 @@ function switchTab(tab, btn) {
   document.querySelectorAll('.tab-content').forEach(c => { c.style.display = 'none'; });
   document.getElementById('tab-' + tab).style.display = 'block';
   updateActionRow();
-  if(tab === 'misc') renderMisc();
+  if(tab === 'certified'){ renderCertified(); loadCertified(true); }
   if(tab === 'filings') renderFilings();
 }
 
@@ -1624,16 +1614,16 @@ function updateActionRow() {
       '<button class="fa-btn danger" onclick="requestReset()">↺ Reset</button>' +
       '<div class="fa-cl-wrap"><button class="fa-btn" onclick="openImportMenu(event)" aria-haspopup="true">🗂 Import<svg class="fa-caret" viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.75 6 6.25l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="fa-cl-menu" id="importMenu"><button class="fa-cl-item" onclick="openImportModal();closeImportMenu()">📋 Paste Cause List</button><button class="fa-cl-item" onclick="requestHistoryImport();closeImportMenu()">🗂 Import from History</button></div></div>' +
       '<button class="fa-btn primary" onclick="openAdd()">+ Case</button>';
-  } else if(currentTab === 'misc') {
+  } else if(currentTab === 'certified') {
     ba.style.display = 'block';
-    row.innerHTML = '<button class="fa-btn primary" onclick="openMiscModal()">+ Add Task</button>';
+    row.innerHTML = '<button class="fa-btn primary" onclick="openCertModal()">+ Add Application</button>';
   } else if(currentTab === 'filings') {
     ba.style.display = 'block';
     row.innerHTML = '<button class="fa-btn primary" onclick="openFilingModal()">+ Add Filing</button>';
   }
 }
 
-// ── SUPABASE MISC ─────────────────────────────────────────
+// ── SUPABASE (shared) ─────────────────────────────────────────
 const SB_ALL = 'https://ddqlncebxfuairwsajsp.supabase.co/rest/v1/docket';
 
 async function cleanupFiledFilings(){
@@ -1651,42 +1641,8 @@ async function cleanupFiledFilings(){
   if(changed) await saveFilingsToSupabase();
 }
 
-async function cleanupCompletedMisc(){
-  const today = new Date(); today.setHours(0,0,0,0);
-  const cutoff = new Date(today); cutoff.setDate(cutoff.getDate()-10);
-  let changed = false;
-  miscItems = miscItems.filter(m => {
-    if(m.mStatus !== 'done' || !m.completedOn) return true;
-    const p = m.completedOn.split('-');
-    if(p.length !== 3) return true;
-    const d = new Date(+p[2], +p[1]-1, +p[0]);
-    if(d < cutoff){ changed = true; return false; }
-    return true;
-  });
-  if(changed) await saveMiscToSupabase();
-}
 
-async function loadMiscFromSupabase() {
-  try {
-    const res = await fetch(SB_ALL + '?date=eq.__misc__', {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
-    const rows = await res.json();
-    miscItems = rows.length ? (rows[0].cases || []) : [];
-    await cleanupCompletedMisc();
-    if(currentTab === 'misc') renderMisc();
-  } catch(e) {}
-}
 
-async function saveMiscToSupabase() {
-  try {
-    const res = await fetch(SB_ALL + '?date=eq.__misc__', {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
-    const rows = await res.json();
-    if(rows.length) {
-      await fetch(SB_ALL + '?date=eq.__misc__', {method:'PATCH', headers:SB_HDR, body:JSON.stringify({cases:miscItems})});
-    } else {
-      await fetch(SB_ALL, {method:'POST', headers:{...SB_HDR,'Prefer':'return=minimal'}, body:JSON.stringify({date:'__misc__', cases:miscItems})});
-    }
-  } catch(e) {}
-}
 
 // ── SUPABASE FILINGS ──────────────────────────────────────
 async function loadFilingsFromSupabase() {
@@ -1711,148 +1667,333 @@ async function saveFilingsToSupabase() {
   } catch(e) {}
 }
 
-// ── RENDER MISC ───────────────────────────────────────────
-function renderMisc() {
-  const wrap = document.getElementById('miscWrap');
-  const countEl = document.getElementById('miscCount');
-  if(countEl) countEl.textContent = '— ' + miscItems.length + (miscItems.length !== 1 ? ' tasks' : ' task');
-  const pending = miscItems.filter(m => m.mStatus === 'pending').length;
-  const progress = miscItems.filter(m => m.mStatus === 'progress').length;
-  const done = miscItems.filter(m => m.mStatus === 'done').length;
-  const statsEl = document.getElementById('miscStats');
-  if(statsEl) statsEl.innerHTML =
-    '<div class="mstat"><span class="mstat-n">'+pending+'</span><span class="mstat-l">Pending</span></div>'+
-    '<div class="mstat"><span class="mstat-n">'+progress+'</span><span class="mstat-l">In Progress</span></div>'+
-    '<div class="mstat"><span class="mstat-n">'+done+'</span><span class="mstat-l">Done</span></div>';
-  if(!miscItems.length) {
-    wrap.innerHTML = '<div class="empty"><div class="ei">📋</div><h3>No tasks yet</h3><p>Add miscellaneous work using the button below</p></div>';
+// ── CERTIFIED CORNER ──────────────────────────────────────
+// Register of applications for certified copies (orders, challans, statements, evidence ...).
+// Kept in its own database row. Every record carries a timestamp (_ts) and a deletion leaves a small
+// marker, so two devices editing at the same moment are merged instead of overwriting each other.
+const CERT_ROW       = '__certified__';
+const CERT_KEEP_DAYS = 45;     // a collected copy is removed automatically this many days after collection
+const CERT_TYPES     = ['Order','Judgment','Challan','Statement','Recorded Evidence','Application / Petition','Other'];
+const CERT_STATUS    = {yet:'Yet to Apply', applied:'Applied / In Progress', collected:'Collected'};
+const CERT_SHORT     = {yet:'Yet to Apply', applied:'Applied', collected:'Collected'};
+
+let certAll = [];                      // every record, plus deletion markers {id, deleted:true, _ts}
+let certEditId = null;
+let certSaving = false, certPending = false, certUnsaved = false;
+let certFilter = 'all';                // 'all' | 'yet' | 'applied' | 'collected'
+let certCollectedOpen = false;
+const certOpen = new Set();            // ids of expanded cards
+
+function certEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function certLive(){ return certAll.filter(function(x){ return !x.deleted; }); }
+function certSwapDate(k){ const p=(k||'').split('-'); return p.length===3 ? p[2]+'-'+p[1]+'-'+p[0] : ''; }   // DD-MM-YYYY <-> YYYY-MM-DD
+function certDateTime(k){ const p=(k||'').split('-'); return p.length===3 ? new Date(+p[2],+p[1]-1,+p[0]).getTime() : 0; }
+function certDaysSince(k){ const t=certDateTime(k); if(!t) return 0; const n=new Date(); n.setHours(0,0,0,0); return Math.round((n.getTime()-t)/86400000); }
+function certNiceDate(k){ return k ? formatDateFromKey(k) : ''; }
+function certNorm(s){ return String(s||'').toLowerCase().replace(/\s+/g,' ').trim(); }
+
+// Newest _ts wins per record. On a tie the local copy wins. Old deletion markers are dropped.
+function certMerge(local, remote){
+  const map = new Map();
+  [remote, local].forEach(function(list){
+    (list||[]).forEach(function(it){
+      if(!it || !it.id) return;
+      const cur = map.get(it.id);
+      if(!cur || (it._ts||0) >= (cur._ts||0)) map.set(it.id, it);
+    });
+  });
+  const cutoff = Date.now() - 90*86400000;
+  return Array.from(map.values()).filter(function(it){ return !(it.deleted && (it._ts||0) < cutoff); });
+}
+
+// True if we hold a record (or a newer version of one) that 'stored' does not have.
+function certLacks(stored){
+  const have = new Map();
+  (stored||[]).forEach(function(it){ if(it && it.id) have.set(it.id, it._ts||0); });
+  return certAll.some(function(it){ return !have.has(it.id) || have.get(it.id) < (it._ts||0); });
+}
+
+// Collected copies are removed CERT_KEEP_DAYS after the day they were collected.
+function certCleanup(){
+  let changed = false;
+  certAll = certAll.map(function(it){
+    if(it.deleted || it.status!=='collected' || !it.collectedOn) return it;
+    if(certDaysSince(it.collectedOn) >= CERT_KEEP_DAYS){ changed = true; return {id:it.id, deleted:true, _ts:Date.now()}; }
+    return it;
+  });
+  return changed;
+}
+
+async function loadCertified(silent){
+  try{
+    const res = await fetch(SB_ALL+'?date=eq.'+CERT_ROW, {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
+    if(!res.ok) return;
+    const rows = await res.json();
+    const before = JSON.stringify(certAll);
+    const remote = rows.length ? (rows[0].cases||[]) : [];
+    certAll = certMerge(certAll, remote);
+    if(certCleanup() || certLacks(remote)) certUnsaved = true;
+    if(certUnsaved && !certSaving) saveCertified();
+    if(currentTab==='certified' && (!silent || JSON.stringify(certAll)!==before)) renderCertified();
+  } catch(e){}
+}
+
+// Never drops a save: a request made while one is running is run straight after it.
+async function saveCertified(){
+  if(certSaving){ certPending = true; return; }
+  certSaving = true;
+  try{
+    let passes = 0;
+    do{
+      certPending = false;
+      const hdr = {'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY};
+      const res = await fetch(SB_ALL+'?date=eq.'+CERT_ROW, {headers:hdr});
+      if(!res.ok) throw new Error('could not reach the database');
+      const rows = await res.json();
+      certAll = certMerge(certAll, rows.length ? (rows[0].cases||[]) : []);
+      const w = rows.length
+        ? await fetch(SB_ALL+'?date=eq.'+CERT_ROW, {method:'PATCH', headers:SB_HDR, body:JSON.stringify({cases:certAll})})
+        : await fetch(SB_ALL, {method:'POST', headers:{...SB_HDR,'Prefer':'return=minimal'}, body:JSON.stringify({date:CERT_ROW, cases:certAll})});
+      if(!w.ok) throw new Error(await w.text());
+      // another device may have written at the same instant: read back and repeat if anything of ours is missing
+      const chk = await fetch(SB_ALL+'?date=eq.'+CERT_ROW, {headers:hdr});
+      if(chk.ok){ const back = await chk.json(); if(certLacks(back.length ? (back[0].cases||[]) : [])) certPending = true; }
+      passes++;
+    } while(certPending && passes < 4);
+    certUnsaved = certPending;      // still unsaved only if we gave up; the periodic refresh retries
+  } catch(e){ showSync('Certified Corner not saved: '+e.message+'. Will retry.','err'); }
+  certSaving = false;
+  // the save may have pulled in another device's records, so redraw what is on screen
+  if(currentTab==='certified' && !certModalIsOpen()) renderCertified();
+}
+
+function certChanged(){ certUnsaved = true; renderCertified(); saveCertified(); }
+
+// ── RENDER ──
+function setCertFilter(f){ certFilter = (certFilter===f) ? 'all' : f; renderCertified(); }
+
+function renderCertified(){
+  const wrap = document.getElementById('certWrap');
+  if(!wrap) return;
+  const live = certLive();
+  const n = {yet:0, applied:0, collected:0};
+  live.forEach(function(it){ if(n[it.status]!==undefined) n[it.status]++; });
+  const countEl = document.getElementById('certCount');
+  if(countEl) countEl.textContent = '— '+live.length+(live.length===1?' application':' applications');
+  const statsEl = document.getElementById('certStats');
+  if(statsEl) statsEl.innerHTML = ['yet','applied','collected'].map(function(s){
+    return '<button class="cert-stat s-'+s+(certFilter===s?' active':'')+'" onclick="setCertFilter(\''+s+'\')" title="Tap to filter">'+
+      '<span class="mstat-n">'+n[s]+'</span><span class="mstat-l">'+CERT_SHORT[s]+'</span></button>';
+  }).join('');
+
+  if(!live.length){
+    wrap.innerHTML = '<div class="empty"><div class="ei">📜</div><h3>No applications yet</h3><p>Add the first certified copy application using the button below</p></div>';
     return;
   }
-  const active = miscItems.filter(m => m.mStatus !== 'done').sort((a,b) => {
-    if(a.priority==='urgent' && b.priority!=='urgent') return -1;
-    if(b.priority==='urgent' && a.priority!=='urgent') return 1;
-    return 0;
-  });
-  const completed = miscItems.filter(m => m.mStatus === 'done').sort((a,b) => {
-    // most recently completed first
-    return (b.completedOn||'') > (a.completedOn||'') ? 1 : -1;
-  });
+  const q = certNorm((document.getElementById('certSearch')||{}).value);
+  const hit = function(it){
+    return !q || certNorm([it.appNo,it.court,it.caseName,it.type,it.note,it.assignedTo].join(' ')).indexOf(q)!==-1;
+  };
+  const created = function(it){ return parseInt(String(it.id).split('-')[0],10)||0; };
+  const active = live.filter(function(it){ return it.status!=='collected' && hit(it) && (certFilter==='all'||certFilter===it.status); })
+    .sort(function(a,b){
+      if(a.status!==b.status) return a.status==='yet' ? -1 : 1;
+      if(a.status==='applied') return (certDateTime(a.dateApplied)||Infinity) - (certDateTime(b.dateApplied)||Infinity);
+      return created(a) - created(b);
+    });
+  const collected = live.filter(function(it){ return it.status==='collected' && hit(it) && (certFilter==='all'||certFilter==='collected'); })
+    .sort(function(a,b){ return certDateTime(b.collectedOn) - certDateTime(a.collectedOn); });
+
   let html = '';
-  if(active.length){
-    html += active.map(m => miscCardHtml(m)).join('');
-  } else {
-    html += '<div class="empty" style="padding:1.5rem 0"><div class="ei">✅</div><h3>All tasks completed</h3></div>';
-  }
-  if(completed.length){
-    const compId = 'compSection';
-    html += '<div class="misc-completed-section" id="'+compId+'">';
-    html += '<div class="misc-completed-header" onclick="toggleCompletedSection()">'+
-      '<span>Completed ('+completed.length+')</span>'+
-      '<span class="misc-comp-toggle" id="compToggleIcon">▸</span>'+
-    '</div>';
-    html += '<div class="misc-completed-body" id="compBody" style="display:none">'+
-      completed.map(m => miscCardHtml(m)).join('')+
-    '</div>';
-    html += '</div>';
+  if(active.length) html += active.map(certCardHtml).join('');
+  else if(certFilter!=='collected' && !collected.length) html += '<div class="empty" style="padding:1.5rem 0"><div class="ei">🔎</div><h3>Nothing matches</h3><p>Try a different search or tap the highlighted box again to clear the filter</p></div>';
+  else if(certFilter!=='collected') html += '<div class="empty" style="padding:1.25rem 0"><h3>Nothing pending</h3></div>';
+
+  if(collected.length){
+    const open = certCollectedOpen || certFilter==='collected' || !!q;
+    html += '<div class="misc-completed-section">'+
+      '<div class="misc-completed-header" onclick="toggleCertCollected()"><span>Collected ('+collected.length+')</span><span class="misc-comp-toggle">'+(open?'▾':'▸')+'</span></div>'+
+      '<div class="cert-collected-note">Collected copies are removed automatically '+CERT_KEEP_DAYS+' days after collection.</div>'+
+      '<div id="certColBody" style="display:'+(open?'block':'none')+'">'+collected.map(certCardHtml).join('')+'</div></div>';
   }
   wrap.innerHTML = html;
 }
 
-function miscCardHtml(m) {
-  const id = m.id;
-  const statusMap = {pending:'mb-pending', progress:'mb-progress', done:'mb-done'};
-  const statusLabel = {pending:'Pending', progress:'In Progress', done:'Done'};
-  const advPill = m.assignedTo ? '<span class="cc-adv-pill">\u{1F464} '+m.assignedTo+'</span>' : '';
-  const notePill = m.note ? '<span class="cc-note-pill">\u{1F4DD} '+(m.note.length>40?m.note.substring(0,40)+'…':m.note)+'</span>' : '';
-  const stbtns = ['pending','progress','done'].map(function(s){
-    return '<button class="stbtn '+(m.mStatus===s?'on-attended':'')+'" data-id="'+id+'" data-s="'+s+'" onclick="setMiscStatus(this.dataset.id,this.dataset.s);event.stopPropagation()">'+(s==='pending'?'Pending':s==='progress'?'In Progress':'Done')+'</button>';
+function toggleCertCollected(){
+  certCollectedOpen = !certCollectedOpen;
+  const body = document.getElementById('certColBody');
+  if(body){ body.style.display = certCollectedOpen ? 'block' : 'none'; }
+  const icon = document.querySelector('#certWrap .misc-completed-header .misc-comp-toggle');
+  if(icon) icon.textContent = certCollectedOpen ? '▾' : '▸';
+}
+
+function certAdvOptions(selected){
+  let o = '<option value="">Unassigned</option>' + cols.map(function(c){
+    return '<option value="'+certEsc(c)+'"'+(selected===c?' selected':'')+'>'+certEsc(c)+'</option>';
   }).join('');
-  const advbtns = cols.map(function(col){
-    return '<button class="advbtn '+(m.assignedTo===col?'on':'')+'" data-id="'+id+'" data-col="'+col+'" onclick="setMiscAdv(this.dataset.id,this.dataset.col);event.stopPropagation()"><span class="adot"></span>'+col+'</button>';
+  if(selected && cols.indexOf(selected)===-1) o += '<option value="'+certEsc(selected)+'" selected>'+certEsc(selected)+'</option>';
+  return o;
+}
+
+function certCardHtml(it){
+  const id = certEsc(it.id);
+  const st = CERT_SHORT[it.status] ? it.status : 'yet';
+  const title = it.caseName || it.type || 'Certified copy';
+  const noChip = it.appNo ? '<span class="cert-no">No. '+certEsc(it.appNo)+'</span>' : '<span class="cert-no cert-no-none">No. pending</span>';
+  const meta = [];
+  if(it.dateApplied) meta.push('<span class="cert-date">📅 Applied '+certEsc(certNiceDate(it.dateApplied))+'</span>');
+  if(it.court) meta.push('<span class="cert-court">'+certEsc(it.court)+'</span>');
+  const pills = (it.caseName && it.type ? '<span class="cert-type">'+certEsc(it.type)+'</span>' : '') +
+                (it.assignedTo ? '<span class="cc-adv-pill">👤 '+certEsc(it.assignedTo)+'</span>' : '');
+  const stBtns = ['yet','applied','collected'].map(function(s){
+    return '<button class="cert-stbtn s-'+s+(st===s?' on':'')+'" data-id="'+id+'" data-s="'+s+'" onclick="setCertStatus(this.dataset.id,this.dataset.s);event.stopPropagation()">'+certEsc(CERT_STATUS[s])+'</button>';
   }).join('');
-  const urgBtn = m.priority==='urgent'
-    ? '<button class="da-btn" data-id="'+id+'" onclick="setMiscPriority(this.dataset.id,\'normal\');event.stopPropagation()">Remove Urgent</button>'
-    : '<button class="da-btn urg" data-id="'+id+'" onclick="setMiscPriority(this.dataset.id,\'urgent\');event.stopPropagation()">\u{1F6A8} Mark Urgent</button>';
-  return '<div class="misc-card '+(m.priority==='urgent'?'urgent-task':m.mStatus==='done'?'done-task':'')+'" id="mc-'+id+'">'+
-    '<div class="misc-summary" data-id="'+id+'" onclick="toggleMisc(this.dataset.id)">'+
-      '<div class="misc-summary-l">'+
-        '<div class="misc-title '+(m.mStatus==='done'?'misc-title-done':'')+'">'+m.title+'</div>'+
-        (m.mStatus==='done' && m.completedOn ? '<div class="misc-completed-stamp">Completed on '+formatDateFromKey(m.completedOn)+'</div>' : '')+
-        '<div class="misc-meta">'+
-          '<span class="misc-badge '+(statusMap[m.mStatus]||'mb-pending')+'">'+(statusLabel[m.mStatus]||'Pending')+'</span>'+
-          (m.priority==='urgent'?'<span class="misc-badge mb-urgent">Urgent</span>':'')+
-          advPill + notePill +
-        '</div>'+
+  let stamp = '';
+  if(st==='collected' && it.collectedOn){
+    const left = Math.max(CERT_KEEP_DAYS - certDaysSince(it.collectedOn), 1);
+    stamp = '<div class="cert-stamp">Collected on '+certEsc(certNiceDate(it.collectedOn))+' · auto-removes in '+left+' day'+(left===1?'':'s')+'</div>';
+  }
+  const row = function(label, val, cls){ return val ? '<div class="cert-row"><div class="detail-lbl">'+label+'</div><div class="cert-val '+(cls||'')+'">'+certEsc(val)+'</div></div>' : ''; };
+  return '<div class="cert-card s-'+st+(certOpen.has(it.id)?' open':'')+'" id="cert-'+id+'">'+
+    '<div class="cert-summary" data-id="'+id+'" onclick="toggleCert(this.dataset.id)">'+
+      '<div class="cert-summary-l">'+
+        '<div class="cert-top">'+noChip+'<span class="cert-badge s-'+st+'">'+certEsc(CERT_SHORT[st])+'</span></div>'+
+        '<div class="cert-title">'+certEsc(title)+'</div>'+
+        '<div class="cert-meta">'+meta.join('<span class="cert-dot">·</span>')+'</div>'+
+        (pills ? '<div class="cert-pills">'+pills+'</div>' : '')+
+        stamp+
       '</div>'+
       '<span class="expand-icon">▾</span>'+
     '</div>'+
-    '<div class="misc-details">'+
-      '<div class="detail-section"><div class="detail-lbl">Status</div><div class="status-btns">'+stbtns+'</div></div>'+
-      '<div class="detail-section"><div class="detail-lbl">Assigned To</div><div class="adv-btns">'+advbtns+'</div></div>'+
-      '<div class="detail-section"><div class="detail-lbl">Note</div>'+
-        '<input class="note-in" value="'+( m.note||'').replace(/"/g,'&quot;')+'" placeholder="Details…" data-id="'+id+'" oninput="setMiscNote(this.dataset.id,this.value)" onblur="saveMiscToSupabase()" onclick="event.stopPropagation()"/>'+
-      '</div>'+
+    '<div class="cert-details">'+
+      row('Court', it.court)+row('Case / Parties', it.caseName)+row('Applied for', it.type)+row('Date applied', certNiceDate(it.dateApplied))+row('Details', it.note, 'cert-note')+
+      '<div class="detail-section"><div class="detail-lbl">Status</div><div class="cert-stbtns">'+stBtns+'</div></div>'+
+      '<div class="detail-section"><div class="detail-lbl">Assigned to</div>'+
+        '<select class="cert-adv-sel" data-id="'+id+'" onchange="setCertAdv(this.dataset.id,this.value)" onclick="event.stopPropagation()">'+certAdvOptions(it.assignedTo)+'</select></div>'+
       '<div class="detail-actions">'+
-        urgBtn+
-        '<button class="da-btn" data-id="'+id+'" onclick="openMiscModal(this.dataset.id);event.stopPropagation()">✏️ Edit</button>'+
-        '<button class="da-btn del" data-id="'+id+'" onclick="deleteMisc(this.dataset.id);event.stopPropagation()">\u{1F5D1} Delete</button>'+
+        '<div class="da-left"></div>'+
+        '<div class="da-right">'+
+          '<button class="da-btn" data-id="'+id+'" onclick="openCertModal(this.dataset.id);event.stopPropagation()">✏️ Edit</button>'+
+          '<button class="da-btn del" data-id="'+id+'" onclick="deleteCert(this.dataset.id);event.stopPropagation()">🗑 Delete</button>'+
+        '</div>'+
       '</div>'+
     '</div>'+
   '</div>';
 }
-function toggleMisc(id) { document.getElementById('mc-'+id)?.classList.toggle('open'); }
-function setMiscStatus(id,s) {
-  const m=miscItems.find(x=>x.id===id);
-  if(m){
-    m.mStatus=s;
-    if(s==='done' && !m.completedOn){
-      m.completedOn = getDateKey(0); // today's date DD-MM-YYYY
-    } else if(s!=='done'){
-      m.completedOn = null;
-    }
-    renderMisc();
-    saveMiscToSupabase();
-  }
+
+function toggleCert(id){
+  if(certOpen.has(id)) certOpen.delete(id); else certOpen.add(id);
+  const el = document.getElementById('cert-'+id);
+  if(el) el.classList.toggle('open', certOpen.has(id));
 }
-function setMiscAdv(id,a) { const m=miscItems.find(x=>x.id===id); if(m){m.assignedTo=(m.assignedTo===a?'':a);renderMisc();saveMiscToSupabase();} }
-function setMiscNote(id,v) { const m=miscItems.find(x=>x.id===id); if(m) m.note=v; }
-function setMiscPriority(id,p) { const m=miscItems.find(x=>x.id===id); if(m){m.priority=p;renderMisc();saveMiscToSupabase();} }
-function deleteMisc(id) {
-  showDeleteConfirm('Are you sure you want to delete this task?', function(){
-    miscItems=miscItems.filter(x=>x.id!==id);
-    renderMisc();
-    saveMiscToSupabase();
+
+// ── CHANGES ──
+function certFind(id){ return certAll.find(function(x){ return x.id===id && !x.deleted; }); }
+
+function setCertStatus(id, s){
+  const it = certFind(id);
+  if(!it || it.status===s) return;
+  // an application number is only known once it has been applied for, so ask for it
+  if(s==='applied' && !it.appNo){ openCertModal(id, {status:'applied', focus:'cfNo'}); return; }
+  it.status = s;
+  it.collectedOn = (s==='collected') ? getDateKey(0) : '';
+  if(s==='applied' && !it.dateApplied) it.dateApplied = getDateKey(0);
+  it._ts = Date.now();
+  certChanged();
+}
+
+function setCertAdv(id, v){
+  const it = certFind(id);
+  if(!it) return;
+  it.assignedTo = v; it._ts = Date.now();
+  certChanged();
+}
+
+function deleteCert(id){
+  showDeleteConfirm('Delete this application record?', function(){
+    certAll = certAll.map(function(x){ return x.id===id ? {id:id, deleted:true, _ts:Date.now()} : x; });
+    certOpen.delete(id);
+    certChanged();
   });
 }
 
-function openMiscModal(id) {
-  miscEditId = id || null;
-  const m = id ? miscItems.find(x=>x.id===id) : null;
-  document.getElementById('miscMTitle').textContent = m ? 'Edit Task' : 'Add Task';
-  document.getElementById('mfTitle').value = m ? m.title : '';
-  document.getElementById('mfPriority').value = m ? (m.priority||'normal') : 'normal';
-  document.getElementById('mfStatus').value = m ? (m.mStatus||'pending') : 'pending';
-  document.getElementById('mfNote').value = m ? (m.note||'') : '';
-  const advSel = document.getElementById('mfAdv');
-  advSel.innerHTML = '<option value="">Unassigned</option>' + cols.map(c => '<option value="'+c+'"'+(m&&m.assignedTo===c?' selected':'')+'>'+c+'</option>').join('');
-  document.getElementById('miscOverlay').classList.add('on');
-}
-function closeMiscModal() { document.getElementById('miscOverlay').classList.remove('on'); miscEditId=null; }
-function saveMiscModal() {
-  const title = document.getElementById('mfTitle').value.trim();
-  if(!title) { alert('Please enter a task title.'); return; }
-  const item = {
-    id: miscEditId || (Date.now()+'-'+Math.random().toString(36).substr(2,5)),
-    title, assignedTo: document.getElementById('mfAdv').value,
-    priority: document.getElementById('mfPriority').value,
-    mStatus: document.getElementById('mfStatus').value,
-    note: document.getElementById('mfNote').value.trim()
-  };
-  if(miscEditId) { const i=miscItems.findIndex(x=>x.id===miscEditId); if(i>=0) miscItems[i]=item; }
-  else miscItems.push(item);
-  renderMisc(); saveMiscToSupabase(); closeMiscModal();
+// ── ADD / EDIT ──
+function certModalIsOpen(){ const o = document.getElementById('certOverlay'); return !!(o && o.classList.contains('on')); }
+
+function openCertModal(id, opts){
+  opts = opts || {};
+  certEditId = id || null;
+  const it = id ? certFind(id) : null;
+  const $ = function(x){ return document.getElementById(x); };
+  $('certMTitle').textContent = it ? 'Edit Application' : 'New Application';
+  $('cfNo').value    = it ? (it.appNo||'') : '';
+  $('cfDate').value  = it ? certSwapDate(it.dateApplied) : '';
+  $('cfCourt').value = it ? (it.court||'') : '';
+  $('cfCase').value  = it ? (it.caseName||'') : '';
+  $('cfNote').value  = it ? (it.note||'') : '';
+  const curType = it ? (it.type||'Order') : 'Order';
+  const types = CERT_TYPES.slice(); if(types.indexOf(curType)===-1) types.push(curType);
+  $('cfType').innerHTML = types.map(function(t){ return '<option value="'+certEsc(t)+'"'+(t===curType?' selected':'')+'>'+certEsc(t)+'</option>'; }).join('');
+  $('cfAdv').innerHTML = certAdvOptions(it ? it.assignedTo : '');
+  $('cfStatus').value = opts.status || (it ? it.status : 'yet');
+  const courts = {};
+  certLive().forEach(function(x){ if(x.court) courts[x.court]=1; });
+  cases.forEach(function(c){ if(c.courtName) courts[c.courtName]=1; });
+  $('certCourtList').innerHTML = Object.keys(courts).sort().map(function(c){ return '<option value="'+certEsc(c)+'"></option>'; }).join('');
+  certStatusChanged();
+  $('certOverlay').classList.add('on');
+  setTimeout(function(){ const f = $(opts.focus || (it ? 'cfNote' : 'cfNo')); if(f) f.focus(); }, 80);
 }
 
+function closeCertModal(){ document.getElementById('certOverlay').classList.remove('on'); certEditId = null; }
+
+// choosing "Applied" fills today's date if none is set yet
+function certStatusChanged(){
+  const st = document.getElementById('cfStatus').value;
+  const d = document.getElementById('cfDate');
+  if(st==='applied' && !d.value) d.value = certSwapDate(getDateKey(0));
+}
+
+function saveCertModal(force){
+  const $ = function(x){ return document.getElementById(x); };
+  const appNo = $('cfNo').value.trim(), court = $('cfCourt').value.trim(), status = $('cfStatus').value;
+  if(!court){ alert('Please enter the court.'); return; }
+  if(status!=='yet' && !appNo){ alert('Please enter the application number.'); return; }
+  if(appNo && !force){
+    const dup = certLive().filter(function(x){ return x.id!==certEditId && certNorm(x.appNo)===certNorm(appNo); });
+    if(dup.length){
+      showDeleteConfirm('Application No. "'+appNo+'" is already recorded'+(dup[0].court?' for '+dup[0].court:'')+'. Save this one anyway?',
+        function(){ saveCertModal(true); },
+        {icon:'⚠️', title:'Number already used', btn:'Save anyway', btnClass:'btn-confirm'});
+      return;
+    }
+  }
+  const old = certEditId ? certFind(certEditId) : null;
+  const item = Object.assign({}, old || {}, {
+    id: old ? old.id : (Date.now()+'-'+Math.random().toString(36).substr(2,5)),
+    appNo: appNo,
+    dateApplied: certSwapDate($('cfDate').value) || (status==='applied' ? getDateKey(0) : ''),
+    court: court,
+    caseName: $('cfCase').value.trim(),
+    type: $('cfType').value,
+    note: $('cfNote').value.trim(),
+    assignedTo: $('cfAdv').value,
+    status: status,
+    collectedOn: status==='collected' ? ((old && old.status==='collected' && old.collectedOn) ? old.collectedOn : getDateKey(0)) : '',
+    _ts: Date.now()
+  });
+  if(old) certAll = certAll.map(function(x){ return x.id===item.id ? item : x; });
+  else certAll.push(item);
+  closeCertModal();
+  certChanged();
+}
+
+// background refresh (and retry of anything that failed to save)
+setInterval(function(){
+  if(certSaving) return;
+  if(certUnsaved){ saveCertified(); return; }
+  if(currentTab==='certified' && !certModalIsOpen()) loadCertified(true);
+}, 30000);
 
 // ── RENDER FILINGS ────────────────────────────────────────
 function renderFilings() {
