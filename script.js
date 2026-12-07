@@ -1598,6 +1598,8 @@ function switchTab(tab, btn) {
   document.getElementById('tab-' + tab).style.display = 'block';
   updateActionRow();
   if(tab === 'certified'){ renderCertified(); loadCertified(true); }
+  const fab = document.getElementById('certFab');
+  if(fab) fab.style.display = (tab === 'certified') ? 'flex' : 'none';
   if(tab === 'filings') renderFilings();
 }
 
@@ -1674,6 +1676,39 @@ async function saveFilingsToSupabase() {
 const CERT_ROW       = '__certified__';
 const CERT_KEEP_DAYS = 45;     // a collected copy is removed automatically this many days after collection
 const CERT_TYPES     = ['Order','Judgment','Challan','Statement','Recorded Evidence','Application / Petition','Other'];
+const CERT_COURTS     = [
+  'Principal District and Session Judge Srinagar',
+  'Additional District and Sessions Judge Designated Commercial Court Srinagar',
+  '1st Additional District and Sessions Judge Srinagar',
+  '2nd Additional District and Sessions Judge Srinagar',
+  '3rd Additional District and Sessions Judge Srinagar',
+  '4th Additional District and Sessions Judge Designated as Additional Judge Family Court Srinagar',
+  '4th Additional District and Sessions Judge Srinagar',
+  'Additional District Judge Bank Cases Commercial Court Srinagar',
+  'Presiding Officer M.A.C.T Srinagar',
+  'Chief Judicial Magistrate Srinagar',
+  'Sub-Judge Srinagar',
+  'City Magistrate Srinagar',
+  'Forest Magistrate Srinagar',
+  'Municipal Magistrate Srinagar',
+  'Special Mobile Magistrate PT and E Srinagar',
+  'City Munsiff Srinagar',
+  '1st Additional Munsiff Srinagar',
+  '2nd Additional Munsiff Srinagar',
+  '3rd Additional Munsiff Srinagar',
+  '4th Additional Munsiff Srinagar',
+  'Sub-Judge/Special Mobile Magistrate Srinagar',
+  'Principal Judge Family Court Srinagar',
+  'Special Judge Anti Corruption',
+  'Additional District and Sessions Judge Anti Corruption',
+  'Additional Sessions Judge TADA/POTA',
+  'Special Judge Anti-Corruption CBI',
+  'PO, Fast Track Court for POCSO Cases',
+  'Special Judge (NDPS Cases)',
+  'Special Mobile Magistrate Traffic',
+  'Additional Mobile Magistrate Traffic Srinagar',
+  'Special Mobile Magistrate Srinagar/Railway Magistrate Kashmir'
+];
 const CERT_STATUS    = {yet:'Yet to Apply', applied:'Applied / In Progress', collected:'Collected'};
 const CERT_SHORT     = {yet:'Yet to Apply', applied:'Applied', collected:'Collected'};
 
@@ -1928,7 +1963,6 @@ function openCertModal(id, opts){
   $('certMTitle').textContent = it ? 'Edit Application' : 'New Application';
   $('cfNo').value    = it ? (it.appNo||'') : '';
   $('cfDate').value  = it ? certSwapDate(it.dateApplied) : '';
-  $('cfCourt').value = it ? (it.court||'') : '';
   $('cfCase').value  = it ? (it.caseName||'') : '';
   $('cfNote').value  = it ? (it.note||'') : '';
   const curType = it ? (it.type||'Order') : 'Order';
@@ -1936,13 +1970,30 @@ function openCertModal(id, opts){
   $('cfType').innerHTML = types.map(function(t){ return '<option value="'+certEsc(t)+'"'+(t===curType?' selected':'')+'>'+certEsc(t)+'</option>'; }).join('');
   $('cfAdv').innerHTML = certAdvOptions(it ? it.assignedTo : '');
   $('cfStatus').value = opts.status || (it ? it.status : 'yet');
-  const courts = {};
-  certLive().forEach(function(x){ if(x.court) courts[x.court]=1; });
-  cases.forEach(function(c){ if(c.courtName) courts[c.courtName]=1; });
-  $('certCourtList').innerHTML = Object.keys(courts).sort().map(function(c){ return '<option value="'+certEsc(c)+'"></option>'; }).join('');
+  // court: pick from the fixed list (a record saved earlier with some other name keeps that name as an extra choice)
+  const curCourt = it ? certMatchCourt(it.court) : '';
+  const courtList = CERT_COURTS.slice();
+  if(curCourt && courtList.indexOf(curCourt)===-1) courtList.push(curCourt);
+  $('cfCourt').innerHTML = '<option value="">Select court…</option>' + courtList.map(function(c){
+    return '<option value="'+certEsc(c)+'"'+(c===curCourt?' selected':'')+'>'+certEsc(c)+'</option>';
+  }).join('');
+  certCourtChanged();
   certStatusChanged();
   $('certOverlay').classList.add('on');
   setTimeout(function(){ const f = $(opts.focus || (it ? 'cfNote' : 'cfNo')); if(f) f.focus(); }, 80);
+}
+
+// the closed drop-down cuts long names short, so the full chosen name is also written underneath
+function certCourtChanged(){
+  const sel = document.getElementById('cfCourt'), out = document.getElementById('cfCourtFull');
+  if(out) out.textContent = sel.value || '';
+}
+// a court typed earlier that matches a listed court (ignoring capitals / spacing) is treated as that court
+function certMatchCourt(v){
+  const n = certNorm(v);
+  if(!n) return '';
+  const hit = CERT_COURTS.filter(function(c){ return certNorm(c)===n; })[0];
+  return hit || v;
 }
 
 function closeCertModal(){ document.getElementById('certOverlay').classList.remove('on'); certEditId = null; }
@@ -1957,7 +2008,7 @@ function certStatusChanged(){
 function saveCertModal(force){
   const $ = function(x){ return document.getElementById(x); };
   const appNo = $('cfNo').value.trim(), court = $('cfCourt').value.trim(), status = $('cfStatus').value;
-  if(!court){ alert('Please enter the court.'); return; }
+  if(!court){ alert('Please select the court.'); return; }
   if(status!=='yet' && !appNo){ alert('Please enter the application number.'); return; }
   if(appNo && !force){
     const dup = certLive().filter(function(x){ return x.id!==certEditId && certNorm(x.appNo)===certNorm(appNo); });
