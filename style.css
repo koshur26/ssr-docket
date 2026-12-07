@@ -1238,3 +1238,23 @@ body::before{content:'';position:fixed;inset:0;background:url("data:image/svg+xm
 }
 
 #certCount { white-space:nowrap; }
+
+/* ── CERTIFIED CORNER: court drop-down + floating add button ── */
+#cfCourt { width:100%; text-overflow:ellipsis; }
+.cert-court-full { font-size:.74rem; color:var(--forest); line-height:1.35; margin-top:.35rem; word-break:break-word; }
+.cert-court-full:empty { display:none; }
+
+.cert-fab {
+  position:fixed; left:1rem; bottom:1rem; z-index:120;
+  width:56px; height:56px; border-radius:50%;
+  display:none; align-items:center; justify-content:center;
+  background:var(--forest); color:var(--gold-lt);
+  border:1.5px solid var(--gold);
+  box-shadow:0 6px 18px rgba(0,0,0,.28), 0 0 0 4px rgba(201,168,76,.14);
+  cursor:pointer; padding:0;
+  transition:transform .15s ease, background .15s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.cert-fab svg { width:24px; height:24px; pointer-events:none; }
+.cert-fab:hover { background:#24503a; transform:scale(1.06); }
+.cert-fab:active { transform:scale(.94); }
