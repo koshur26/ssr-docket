@@ -1707,7 +1707,8 @@ const CERT_COURTS     = [
   'Special Judge (NDPS Cases)',
   'Special Mobile Magistrate Traffic',
   'Additional Mobile Magistrate Traffic Srinagar',
-  'Special Mobile Magistrate Srinagar/Railway Magistrate Kashmir'
+  'Special Mobile Magistrate Srinagar/Railway Magistrate Kashmir',
+  'Other'
 ];
 const CERT_STATUS    = {yet:'Yet to Apply', applied:'Applied / In Progress', collected:'Collected'};
 const CERT_SHORT     = {yet:'Yet to Apply', applied:'Applied', collected:'Collected'};
