@@ -261,7 +261,7 @@
         <div class="field-group"><label>Application No.</label><input id="cfNo" placeholder="e.g. 142" autocomplete="off"/></div>
         <div class="field-group"><label>Date Applied</label><input type="date" id="cfDate"/></div>
       </div>
-      <div class="field-group"><label>Court</label><input id="cfCourt" list="certCourtList" placeholder="City Munsiff Srinagar" autocomplete="off"/><datalist id="certCourtList"></datalist></div>
+      <div class="field-group"><label>Court</label><select id="cfCourt" onchange="certCourtChanged()"></select><div id="cfCourtFull" class="cert-court-full"></div></div>
       <div class="field-group"><label>Case / Parties</label><input id="cfCase" placeholder="Sharma Vs State"/></div>
       <div class="field-row">
         <div class="field-group"><label>Applied For</label><select id="cfType"></select></div>
@@ -399,6 +399,11 @@
     </div>
   </div>
 </div>
+
+<!-- floating "add application" button (Certified Corner tab only) -->
+<button class="cert-fab" id="certFab" onclick="openCertModal()" aria-label="Add application" title="Add application">
+  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+</button>
 
 <script src="script.js"></script>
 
