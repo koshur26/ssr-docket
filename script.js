@@ -1707,8 +1707,7 @@ const CERT_COURTS     = [
   'Special Judge (NDPS Cases)',
   'Special Mobile Magistrate Traffic',
   'Additional Mobile Magistrate Traffic Srinagar',
-  'Special Mobile Magistrate Srinagar/Railway Magistrate Kashmir',
-  'Other'
+  'Special Mobile Magistrate Srinagar/Railway Magistrate Kashmir'
 ];
 const CERT_STATUS    = {yet:'Yet to Apply', applied:'Applied / In Progress', collected:'Collected'};
 const CERT_SHORT     = {yet:'Yet to Apply', applied:'Applied', collected:'Collected'};
@@ -1719,6 +1718,8 @@ let certSaving = false, certPending = false, certUnsaved = false;
 let certFilter = 'all';                // 'all' | 'yet' | 'applied' | 'collected'
 let certCollectedOpen = false;
 const certOpen = new Set();            // ids of expanded cards
+const certYes  = new Set();            // yet-to-apply cards where "Yes, applied" is chosen
+const certDraft = {};                  // number / date typed but not yet saved, per card
 
 function certEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function certLive(){ return certAll.filter(function(x){ return !x.deleted; }); }
@@ -1840,8 +1841,13 @@ function renderCertified(){
   const collected = live.filter(function(it){ return it.status==='collected' && hit(it) && (certFilter==='all'||certFilter==='collected'); })
     .sort(function(a,b){ return certDateTime(b.collectedOn) - certDateTime(a.collectedOn); });
 
+  const group = function(status, label, list){
+    if(!list.length) return '';
+    return '<div class="cert-group-hdr s-'+status+'"><span class="cert-group-dot"></span><span>'+label+'</span><span class="cert-group-count">'+list.length+'</span></div>'+list.map(certCardHtml).join('');
+  };
   let html = '';
-  if(active.length) html += active.map(certCardHtml).join('');
+  if(active.length) html += group('yet','Yet to Apply', active.filter(function(x){ return x.status==='yet'; })) +
+                            group('applied','Applied / In Progress', active.filter(function(x){ return x.status==='applied'; }));
   else if(certFilter!=='collected' && !collected.length) html += '<div class="empty" style="padding:1.5rem 0"><div class="ei">🔎</div><h3>Nothing matches</h3><p>Try a different search or tap the highlighted box again to clear the filter</p></div>';
   else if(certFilter!=='collected') html += '<div class="empty" style="padding:1.25rem 0"><h3>Nothing pending</h3></div>';
 
@@ -1881,6 +1887,27 @@ function certCardHtml(it){
   if(it.court) meta.push('<span class="cert-court">'+certEsc(it.court)+'</span>');
   const pills = (it.caseName && it.type ? '<span class="cert-type">'+certEsc(it.type)+'</span>' : '') +
                 (it.assignedTo ? '<span class="cc-adv-pill">👤 '+certEsc(it.assignedTo)+'</span>' : '');
+  let applyPanel = '';
+  if(st==='yet'){
+    const yes = certYes.has(it.id);
+    const dr = certDraft[it.id] || {no: it.appNo||'', date: certSwapDate(it.dateApplied) || certSwapDate(getDateKey(0))};
+    applyPanel =
+      '<div class="cert-apply">'+
+        '<div class="cert-apply-q">Have you applied for this?</div>'+
+        '<div class="cert-yn">'+
+          '<button class="cert-yn-btn yes'+(yes?' on':'')+'" data-id="'+id+'" onclick="certAnswer(this.dataset.id,true)">✔ Yes, applied</button>'+
+          '<button class="cert-yn-btn no'+(yes?'':' on')+'" data-id="'+id+'" onclick="certAnswer(this.dataset.id,false)">Not yet</button>'+
+        '</div>'+
+        (yes ?
+          '<div class="cert-apply-form">'+
+            '<div class="cert-apply-fields">'+
+              '<div><label>Application No.</label><input id="ca-no-'+id+'" data-id="'+id+'" value="'+certEsc(dr.no)+'" placeholder="e.g. 142" autocomplete="off" oninput="certDraftSet(this.dataset.id)"></div>'+
+              '<div><label>Date applied</label><input type="date" id="ca-date-'+id+'" data-id="'+id+'" value="'+certEsc(dr.date)+'" onchange="certDraftSet(this.dataset.id)"></div>'+
+            '</div>'+
+            '<button class="cert-apply-save" data-id="'+id+'" onclick="certSaveApplied(this.dataset.id)">Save — mark as Applied</button>'+
+          '</div>' : '')+
+      '</div>';
+  }
   const stBtns = ['yet','applied','collected'].map(function(s){
     return '<button class="cert-stbtn s-'+s+(st===s?' on':'')+'" data-id="'+id+'" data-s="'+s+'" onclick="setCertStatus(this.dataset.id,this.dataset.s);event.stopPropagation()">'+certEsc(CERT_STATUS[s])+'</button>';
   }).join('');
@@ -1897,11 +1924,13 @@ function certCardHtml(it){
         '<div class="cert-title">'+certEsc(title)+'</div>'+
         '<div class="cert-meta">'+meta.join('<span class="cert-dot">·</span>')+'</div>'+
         (pills ? '<div class="cert-pills">'+pills+'</div>' : '')+
+        (st==='yet' ? '<div class="cert-hint">Applied for it yet? Tap to update</div>' : '')+
         stamp+
       '</div>'+
       '<span class="expand-icon">▾</span>'+
     '</div>'+
     '<div class="cert-details">'+
+      applyPanel+
       row('Court', it.court)+row('Case / Parties', it.caseName)+row('Applied for', it.type)+row('Date applied', certNiceDate(it.dateApplied))+row('Details', it.note, 'cert-note')+
       '<div class="detail-section"><div class="detail-lbl">Status</div><div class="cert-stbtns">'+stBtns+'</div></div>'+
       '<div class="detail-section"><div class="detail-lbl">Assigned to</div>'+
@@ -1930,11 +1959,47 @@ function setCertStatus(id, s){
   const it = certFind(id);
   if(!it || it.status===s) return;
   // an application number is only known once it has been applied for, so ask for it
-  if(s==='applied' && !it.appNo){ openCertModal(id, {status:'applied', focus:'cfNo'}); return; }
+  if(s==='applied' && !it.appNo){
+    if(it.status==='yet') certAnswer(id, true); else openCertModal(id, {status:'applied', focus:'cfNo'});
+    return;
+  }
   it.status = s;
   it.collectedOn = (s==='collected') ? getDateKey(0) : '';
   if(s==='applied' && !it.dateApplied) it.dateApplied = getDateKey(0);
   it._ts = Date.now();
+  certChanged();
+}
+
+// "Have you applied for this?"  Yes -> number + date boxes appear on the card;  Not yet -> they go away
+function certAnswer(id, yes){
+  if(yes) certYes.add(id); else { certYes.delete(id); delete certDraft[id]; }
+  certOpen.add(id);
+  renderCertified();
+  if(yes){ const el = document.getElementById('ca-no-'+id); if(el) el.focus(); }
+}
+function certDraftSet(id){
+  const n = document.getElementById('ca-no-'+id), d = document.getElementById('ca-date-'+id);
+  if(n && d) certDraft[id] = {no:n.value, date:d.value};
+}
+function certSaveApplied(id, force){
+  const it = certFind(id);
+  const noEl = document.getElementById('ca-no-'+id), dateEl = document.getElementById('ca-date-'+id);
+  if(!it || !noEl) return;
+  const no = noEl.value.trim();
+  if(!no){ alert('Please enter the application number.'); noEl.focus(); return; }
+  if(!force){
+    const dup = certLive().filter(function(x){ return x.id!==id && certNorm(x.appNo)===certNorm(no); });
+    if(dup.length){
+      showDeleteConfirm('Application No. "'+no+'" is already recorded'+(dup[0].court?' for '+dup[0].court:'')+'. Save this one anyway?',
+        function(){ certSaveApplied(id, true); },
+        {icon:'⚠️', title:'Number already used', btn:'Save anyway', btnClass:'btn-confirm'});
+      return;
+    }
+  }
+  it.status = 'applied'; it.appNo = no;
+  it.dateApplied = certSwapDate(dateEl.value) || getDateKey(0);
+  it.collectedOn = ''; it._ts = Date.now();
+  certYes.delete(id); delete certDraft[id]; certOpen.delete(id);
   certChanged();
 }
 
