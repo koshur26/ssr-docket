@@ -1258,3 +1258,32 @@ body::before{content:'';position:fixed;inset:0;background:url("data:image/svg+xm
 .cert-fab svg { width:24px; height:24px; pointer-events:none; }
 .cert-fab:hover { background:#24503a; transform:scale(1.06); }
 .cert-fab:active { transform:scale(.94); }
+
+/* ── CERTIFIED CORNER: Yet to Apply / Applied groups + quick "have you applied?" panel ── */
+.cert-group-hdr { display:flex; align-items:center; gap:.5rem; margin:1.2rem 0 .65rem; font-family:'Cinzel',serif; font-size:.68rem; letter-spacing:.14em; text-transform:uppercase; color:var(--ink2); }
+#certWrap > .cert-group-hdr:first-child { margin-top:.3rem; }
+.cert-group-hdr::after { content:''; flex:1; height:1px; background:var(--line); }
+.cert-group-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+.cert-group-hdr.s-yet .cert-group-dot { background:#b8860b; }
+.cert-group-hdr.s-applied .cert-group-dot { background:#2c5f8a; }
+.cert-group-count { font-family:'Jost',sans-serif; font-size:.68rem; letter-spacing:.04em; background:var(--faint2); border-radius:10px; padding:.02rem .5rem; color:var(--muted); }
+
+.cert-card.s-yet { background:#fffaf0; }
+.cert-hint { margin-top:.4rem; font-size:.72rem; font-style:italic; color:#8a6a10; }
+.cert-card.open .cert-hint { display:none; }
+
+.cert-apply { background:#fff3d6; border:1.5px solid #e2c27a; border-radius:12px; padding:.85rem .85rem .9rem; margin:.7rem 0 .25rem; }
+.cert-apply-q { font-family:'Cormorant Garamond',serif; font-size:1.2rem; font-weight:600; color:var(--ink); margin-bottom:.6rem; }
+.cert-yn { display:flex; gap:.5rem; }
+.cert-yn-btn { flex:1; height:48px; border-radius:12px; font-family:'Jost',sans-serif; font-size:.95rem; font-weight:600; cursor:pointer; border:2px solid var(--line); background:var(--paper); color:var(--ink2); transition:all .15s; -webkit-tap-highlight-color:transparent; }
+.cert-yn-btn.yes.on { background:var(--forest); border-color:var(--forest); color:var(--gold-lt); }
+.cert-yn-btn.no.on { background:#fdf4e3; border-color:#d4a84a; color:#8a6a10; }
+.cert-apply-form { margin-top:.85rem; }
+.cert-apply-fields { display:flex; gap:.6rem; }
+.cert-apply-fields > div { flex:1; min-width:0; }
+.cert-apply-fields label { display:block; font-size:.66rem; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin-bottom:.3rem; }
+.cert-apply-fields input { width:100%; height:46px; padding:0 .75rem; font-family:'EB Garamond',Georgia,serif; font-size:1.05rem; border:1.5px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); outline:none; }
+.cert-apply-fields input:focus { border-color:var(--forest); }
+.cert-apply-save { width:100%; height:50px; margin-top:.75rem; border:none; border-radius:12px; background:var(--forest); color:var(--gold-lt); font-family:'Cinzel',serif; font-size:.82rem; font-weight:600; letter-spacing:.06em; cursor:pointer; }
+.cert-apply-save:active { transform:scale(.98); }
+@media (max-width:480px) { .cert-apply-fields { flex-direction:column; gap:.55rem; } }
